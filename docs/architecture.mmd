@@ -1,0 +1,22 @@
+graph LR
+  subgraph Frontend[Next.js 15 + Tailwind]
+    UI[Luxury Travel Dashboard]
+  end
+
+  subgraph Backend[FastAPI]
+    API[REST API]
+    PE[Prompt Engine]
+    OL[Ollama Client]
+    EV[Evaluation Service]
+    DB[(SQLite)]
+  end
+
+  LLM[(Ollama + Gemma)]
+
+  UI -->|HTTP| API
+  API --> PE
+  PE --> OL
+  OL --> LLM
+  API --> DB
+  EV --> OL
+  API --> EV
