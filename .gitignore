@@ -3,8 +3,8 @@ __pycache__/
 *.py[cod]
 *.egg-info/
 .venv/
+venv/
 .env
-.env.*
 !.env.example
 
 # Node
@@ -13,8 +13,26 @@ node_modules/
 out/
 dist/
 
+# Env files
+*.env.local
+*.env.development.local
+*.env.test.local
+*.env.production.local
+
+# Database
+*.db
+*.sqlite
+*.sqlite3
+
 # Logs
 *.log
+npm-debug.log*
 
-# Misc
+# OS
 .DS_Store
+Thumbs.db
+
+# IDE
+.vscode/
+.idea/
+*.swp

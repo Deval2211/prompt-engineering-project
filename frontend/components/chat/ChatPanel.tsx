@@ -1,192 +1,157 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
-
-import { api, streamChat } from "../../lib/api";
-import { ConversationDetail, ConversationSummary, EvaluationScore, Message } from "../../lib/types";
-import { Badge } from "../ui/badge";
-import { Button } from "../ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "../ui/card";
-import { Textarea } from "../ui/textarea";
+import { useEffect, useRef, useState } from "react";
+import { sendMessage } from "../../lib/api";
+import { HistoryItem, Message } from "../../lib/types";
 
 export function ChatPanel() {
   const [messages, setMessages] = useState<Message[]>([]);
+  const [history, setHistory] = useState<HistoryItem[]>([]);
   const [input, setInput] = useState("");
-  const [conversationId, setConversationId] = useState<number | null>(null);
-  const [conversations, setConversations] = useState<ConversationSummary[]>([]);
   const [loading, setLoading] = useState(false);
-  const messagesEndRef = useRef<HTMLDivElement>(null);
+  const bottomRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
-  }, [messages]);
-
-  const loadConversations = async () => {
-    const data = await api.listConversations();
-    setConversations(data);
-  };
-
-  const loadConversation = async (id: number) => {
-    const detail = await api.getConversation(id);
-    setConversationId(detail.id);
-    setMessages(detail.messages);
-  };
-
-  useEffect(() => {
-    loadConversations().catch(() => undefined);
-  }, []);
-
-  const latestEvaluation = useMemo(() => {
-    const last = [...messages].reverse().find((msg) => msg.role === "assistant" && msg.evaluation_breakdown);
-    return last?.evaluation_breakdown as EvaluationScore | undefined;
+    bottomRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [messages]);
 
   const handleSend = async () => {
-    if (!input.trim() || loading) {
-      return;
-    }
+    const text = input.trim();
+    if (!text || loading) return;
 
-    const userMessage: Message = {
-      id: Date.now(),
-      role: "user",
-      content: input.trim(),
-      created_at: new Date().toISOString()
-    };
-    setMessages((prev) => [...prev, userMessage]);
+    const userMsg: Message = { id: Date.now(), role: "user", content: text };
+    setMessages((prev) => [...prev, userMsg]);
     setInput("");
     setLoading(true);
 
-    let assistantMessage = "";
-    let assistantId = Date.now() + 1;
-    setMessages((prev) => [
-      ...prev,
-      { id: assistantId, role: "assistant", content: "", created_at: new Date().toISOString() }
-    ]);
-
-    await streamChat(input.trim(), conversationId, {
-      onMeta: (payload) => {
-        setConversationId(payload.conversation_id);
-        loadConversations().catch(() => undefined);
-      },
-      onToken: (token) => {
-        assistantMessage += token;
-        setMessages((prev) =>
-          prev.map((msg) => (msg.id === assistantId ? { ...msg, content: assistantMessage } : msg))
-        );
-      },
-      onDone: (payload) => {
-        if (payload.evaluation) {
-          setMessages((prev) =>
-            prev.map((msg) =>
-              msg.id === assistantId ? { ...msg, evaluation_breakdown: payload.evaluation } : msg
-            )
-          );
-        }
-      }
-    });
-
-    setLoading(false);
-  };
-
-  const handleNewConversation = () => {
-    setConversationId(null);
-    setMessages([]);
-  };
-
-  const handleDeleteConversation = async (id: number) => {
-    await api.deleteConversation(id);
-    if (conversationId === id) {
-      handleNewConversation();
+    try {
+      const { reply, history: updatedHistory } = await sendMessage(text, history);
+      setHistory(updatedHistory);
+      setMessages((prev) => [
+        ...prev,
+        { id: Date.now() + 1, role: "assistant", content: reply },
+      ]);
+    } catch {
+      setMessages((prev) => [
+        ...prev,
+        { id: Date.now() + 1, role: "assistant", content: "Something went wrong. Please try again." },
+      ]);
+    } finally {
+      setLoading(false);
     }
-    loadConversations().catch(() => undefined);
+  };
+
+  const handleReset = () => {
+    setMessages([]);
+    setHistory([]);
+    setInput("");
   };
 
   return (
-    <div className="grid gap-6 lg:grid-cols-[280px_1fr]">
-      <Card className="h-full">
-        <CardHeader>
-          <div className="flex items-center justify-between">
-            <CardTitle>Conversations</CardTitle>
-            <Button variant="ghost" onClick={handleNewConversation}>New</Button>
+    <div className="flex flex-col h-screen bg-gray-950">
+      {/* Header */}
+      <div className="flex items-center justify-between px-6 py-4 border-b border-white/10 bg-gray-900/80 backdrop-blur">
+        <div className="flex items-center gap-3">
+          <div className="w-8 h-8 rounded-full bg-gradient-to-br from-violet-500 to-indigo-600 flex items-center justify-center text-white text-sm font-bold">
+            AI
           </div>
-        </CardHeader>
-        <CardContent>
-          <div className="space-y-3">
-            {conversations.map((conversation) => (
-              <div
-                key={conversation.id}
-                className="group relative w-full rounded-xl border border-white/10 bg-white/5 px-3 py-2 text-left text-sm text-pearl hover:bg-white/10"
-              >
-                <button className="w-full text-left" onClick={() => loadConversation(conversation.id)}>
-                  <div className="font-semibold">{conversation.title}</div>
-                  <div className="text-xs text-slate">
-                    {conversation.last_message_at ? new Date(conversation.last_message_at).toLocaleString() : "New"}
-                  </div>
-                </button>
-                <button
-                  className="absolute right-2 top-2 opacity-0 group-hover:opacity-100 text-xs text-slate hover:text-pearl"
-                  onClick={() => handleDeleteConversation(conversation.id)}
-                >
-                  ×
-                </button>
-              </div>
-            ))}
+          <div>
+            <h1 className="text-white font-semibold text-sm">AI Chatbot</h1>
+            <p className="text-gray-400 text-xs">Powered by Groq · llama3-8b</p>
           </div>
-        </CardContent>
-      </Card>
+        </div>
+        <button
+          onClick={handleReset}
+          className="text-xs text-gray-400 hover:text-white border border-white/10 hover:border-white/30 px-3 py-1.5 rounded-lg transition-all"
+        >
+          New Chat
+        </button>
+      </div>
 
-      <Card className="flex h-[70vh] flex-col">
-        <CardHeader>
-          <CardTitle>Luxury Client Chat</CardTitle>
-          <p className="text-sm text-slate">Live responses stream from the local Gemma model.</p>
-        </CardHeader>
-        <CardContent className="flex flex-1 flex-col gap-4 overflow-hidden">
-          <div className="flex-1 space-y-4 overflow-y-auto pr-2">
-            {messages.map((message) => (
-              <div
-                key={message.id}
-                className={`rounded-2xl px-4 py-3 text-sm ${
-                  message.role === "user" ? "bg-white/10 text-pearl" : "bg-rose/40 text-pearl"
-                }`}
-              >
-                <div className="text-xs uppercase tracking-wide text-slate">
-                  {message.role === "user" ? "Client" : "Consultant"}
-                </div>
-                <div className="mt-1 whitespace-pre-wrap">{message.content}</div>
-                {message.evaluation_breakdown && (
-                  <div className="mt-3 flex flex-wrap gap-2">
-                    <Badge>Persona {message.evaluation_breakdown.persona_consistency}</Badge>
-                    <Badge>Rules {message.evaluation_breakdown.business_rule_compliance}</Badge>
-                    <Badge>Security {message.evaluation_breakdown.prompt_security}</Badge>
-                  </div>
-                )}
-              </div>
-            ))}
-            <div ref={messagesEndRef} />
+      {/* Messages */}
+      <div className="flex-1 overflow-y-auto px-4 py-6 space-y-4">
+        {messages.length === 0 && (
+          <div className="flex flex-col items-center justify-center h-full text-center gap-3 opacity-50">
+            <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-violet-500 to-indigo-600 flex items-center justify-center text-white text-xl">
+              💬
+            </div>
+            <p className="text-gray-400 text-sm">Start a conversation</p>
           </div>
-          <div className="space-y-3">
-            <Textarea
-              placeholder="Describe the luxury itinerary you need..."
-              value={input}
-              onChange={(event) => setInput(event.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === "Enter" && !e.shiftKey) {
-                  e.preventDefault();
-                  handleSend();
-                }
-              }}
-            />
-            <div className="flex items-center justify-between">
-              <Button onClick={handleSend} disabled={loading}>
-                {loading ? "Streaming..." : "Send"}
-              </Button>
-              {latestEvaluation && (
-                <div className="text-xs text-slate">Overall score: {latestEvaluation.overall}</div>
-              )}
+        )}
+
+        {messages.map((msg) => (
+          <div
+            key={msg.id}
+            className={`flex gap-3 ${msg.role === "user" ? "justify-end" : "justify-start"}`}
+          >
+            {msg.role === "assistant" && (
+              <div className="w-7 h-7 rounded-full bg-gradient-to-br from-violet-500 to-indigo-600 flex items-center justify-center text-white text-xs font-bold shrink-0 mt-1">
+                AI
+              </div>
+            )}
+            <div
+              className={`max-w-[75%] rounded-2xl px-4 py-3 text-sm leading-relaxed whitespace-pre-wrap ${
+                msg.role === "user"
+                  ? "bg-violet-600 text-white rounded-tr-sm"
+                  : "bg-gray-800 text-gray-100 rounded-tl-sm"
+              }`}
+            >
+              {msg.content}
+            </div>
+            {msg.role === "user" && (
+              <div className="w-7 h-7 rounded-full bg-gray-700 flex items-center justify-center text-white text-xs font-bold shrink-0 mt-1">
+                U
+              </div>
+            )}
+          </div>
+        ))}
+
+        {loading && (
+          <div className="flex gap-3 justify-start">
+            <div className="w-7 h-7 rounded-full bg-gradient-to-br from-violet-500 to-indigo-600 flex items-center justify-center text-white text-xs font-bold shrink-0 mt-1">
+              AI
+            </div>
+            <div className="bg-gray-800 rounded-2xl rounded-tl-sm px-4 py-3">
+              <div className="flex gap-1 items-center h-4">
+                <span className="w-1.5 h-1.5 bg-gray-400 rounded-full animate-bounce [animation-delay:0ms]" />
+                <span className="w-1.5 h-1.5 bg-gray-400 rounded-full animate-bounce [animation-delay:150ms]" />
+                <span className="w-1.5 h-1.5 bg-gray-400 rounded-full animate-bounce [animation-delay:300ms]" />
+              </div>
             </div>
           </div>
-        </CardContent>
-      </Card>
+        )}
+
+        <div ref={bottomRef} />
+      </div>
+
+      {/* Input */}
+      <div className="px-4 pb-6 pt-2 border-t border-white/10 bg-gray-900/60 backdrop-blur">
+        <div className="flex gap-3 items-end max-w-4xl mx-auto">
+          <textarea
+            className="flex-1 bg-gray-800 text-white placeholder-gray-500 rounded-2xl px-4 py-3 text-sm resize-none outline-none border border-white/10 focus:border-violet-500/60 transition-colors min-h-[48px] max-h-[160px]"
+            placeholder="Type a message..."
+            rows={1}
+            value={input}
+            onChange={(e) => setInput(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" && !e.shiftKey) {
+                e.preventDefault();
+                handleSend();
+              }
+            }}
+          />
+          <button
+            onClick={handleSend}
+            disabled={loading || !input.trim()}
+            className="w-11 h-11 rounded-2xl bg-violet-600 hover:bg-violet-500 disabled:opacity-40 disabled:cursor-not-allowed flex items-center justify-center transition-all shrink-0"
+          >
+            <svg className="w-4 h-4 text-white rotate-90" fill="currentColor" viewBox="0 0 24 24">
+              <path d="M2 21l21-9L2 3v7l15 2-15 2v7z" />
+            </svg>
+          </button>
+        </div>
+        <p className="text-center text-gray-600 text-xs mt-2">Enter to send · Shift+Enter for new line</p>
+      </div>
     </div>
   );
 }

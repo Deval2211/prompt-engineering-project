@@ -1,28 +1,35 @@
-import json
+import asyncio
+from fastapi import APIRouter, HTTPException
+from pydantic import BaseModel
+from app.services.groq_service import chat
 
-from fastapi import APIRouter, Depends
-from fastapi.responses import StreamingResponse
-from sqlalchemy.ext.asyncio import AsyncSession
+router = APIRouter()
 
-from app.api.deps import get_session
-from app.schemas.chat import ChatRequest, ChatResponse
-from app.services.chat import ChatService
 
-router = APIRouter(tags=["chat"])
+class HistoryItem(BaseModel):
+    role: str
+    content: str
+
+
+class ChatRequest(BaseModel):
+    message: str
+    history: list[HistoryItem] = []
+
+
+class ChatResponse(BaseModel):
+    reply: str
+    history: list[HistoryItem]
 
 
 @router.post("/chat", response_model=ChatResponse)
-async def chat(request: ChatRequest, session: AsyncSession = Depends(get_session)) -> ChatResponse:
-    service = ChatService(session)
-    return await service.run_chat(request)
+async def chat_endpoint(req: ChatRequest):
+    if not req.message.strip():
+        raise HTTPException(status_code=422, detail="Message cannot be empty")
 
+    history = [h.model_dump() for h in req.history]
+    history.append({"role": "user", "content": req.message.strip()})
 
-@router.post("/chat/stream")
-async def chat_stream(request: ChatRequest, session: AsyncSession = Depends(get_session)) -> StreamingResponse:
-    service = ChatService(session)
-
-    async def event_stream():
-        async for payload in service.stream_chat(request):
-            yield json.dumps(payload) + "\n"
-
-    return StreamingResponse(event_stream(), media_type="application/x-ndjson")
+    reply, updated_history = await asyncio.get_event_loop().run_in_executor(
+        None, chat, history
+    )
+    return ChatResponse(reply=reply, history=[HistoryItem(**h) for h in updated_history])
